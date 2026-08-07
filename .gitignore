@@ -1,0 +1,10 @@
+# Build artifacts
+/gotorrent
+/bin/
+*.exe
+
+# Local scratch files
+*.tmp
+*.log
+
+# Downloaded torrents are kept in testdata/ on purpose.
