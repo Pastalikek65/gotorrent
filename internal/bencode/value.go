@@ -136,12 +136,3 @@ func (v Value) GetList(key string) ([]Value, bool) {
 	}
 	return nil, false
 }
-
-// raw returns the source slice this value was decoded from, or nil when
-// the value was built programmatically.
-func (v Value) raw(source []byte) []byte {
-	if v.Begin == 0 && v.End == 0 {
-		return nil
-	}
-	return source[v.Begin:v.End]
-}
