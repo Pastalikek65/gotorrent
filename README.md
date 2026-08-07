@@ -5,9 +5,9 @@ It parses `.torrent` metainfo, talks to HTTP trackers, shakes hands with
 peers over the wire protocol, and downloads files piece by piece,
 verifying every SHA-1 piece hash against the metainfo.
 
-> **Status — Phase 2 of 5 (in progress):**
-> bencode + metainfo parsing (phase 1) and HTTP tracker announce with
-> compact peer lists (phase 2) are implemented and tested.
+> **Status — Phase 3 of 5 (in progress):**
+> metainfo parsing (1), HTTP tracker announce (2), and the peer wire
+> protocol handshake + message stream (3) are implemented and tested.
 
 ## What works today
 
@@ -42,6 +42,18 @@ The `info hash` is the SHA-1 over the original bencoded `info` dict bytes
 (BEP 3), cross-checked against an independent Python bencode
 implementation (`python3-bencode`) with an identical result.
 
+### Handshake with live peers
+
+```
+$ gotorrent handshake -timeout 6s -maxtries 40 testdata/debian-13.6.0-amd64-netinst.iso.torrent
+✓ 96.126.110.37:6903 handshake ok, peer id: "-lt0D80-\xed\xa9\xfd\x80q[r˿\x88Ύ"
+  pieces:       3020/3020 available
+```
+
+Peers are pulled from the tracker, then probed one by one until the
+first compatible one accepts our 68-byte handshake (peers offline or
+behind NAT are skipped, not counted as failures).
+
 ## Usage
 
 ```console
@@ -49,6 +61,7 @@ $ go build -o gotorrent ./cmd/gotorrent
 $ ./gotorrent info somefile.torrent
 $ ./gotorrent info somefile.torrent -files   # multi-file mode: list files
 $ ./gotorrent peers somefile.torrent -numwant 20
+$ ./gotorrent handshake somefile.torrent     # flags must precede the file
 ```
 
 ## Protocol support
@@ -56,6 +69,7 @@ $ ./gotorrent peers somefile.torrent -numwant 20
 | BEP | Feature | Status |
 |-----|---------|--------|
 | BEP 3 | metainfo parsing, info_hash, HTTP announce, compact peers | ✅ |
+| BEP 3 | peer wire protocol: handshake, choke/unchoke, interested, have, bitfield, request, piece, cancel | ✅ |
 | BEP 15 | UDP tracker | ⬜ planned |
 | BEP 5 | DHT | ⬜ planned |
 | BEP 9 | magnet links | ⬜ planned |

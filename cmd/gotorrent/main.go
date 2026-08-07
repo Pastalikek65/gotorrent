@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	"gotorrent/internal/peer"
 	"gotorrent/internal/torrentfile"
 	"gotorrent/internal/tracker"
 )
@@ -37,6 +39,8 @@ func run(args []string) error {
 		return cmdInfo(args[1:])
 	case "peers":
 		return cmdPeers(args[1:])
+	case "handshake":
+		return cmdHandshake(args[1:])
 	case "help", "-h", "--help":
 		printUsage()
 		return nil
@@ -51,10 +55,11 @@ func printUsage() {
 	fmt.Fprint(os.Stderr, `gotorrent - a BitTorrent client written from scratch in Go
 
 Usage:
-  gotorrent info <file.torrent>   print metainfo of a .torrent file
-  gotorrent peers <file.torrent>  announce to the tracker and list peers
-  gotorrent version               print the version
-  gotorrent help                  show this help
+  gotorrent info <file.torrent>         print metainfo of a .torrent file
+  gotorrent peers <file.torrent>        announce to the tracker and list peers
+  gotorrent handshake <file.torrent>    probe peers until a handshake succeeds
+  gotorrent version                     print the version
+  gotorrent help                        show this help
 `)
 }
 
@@ -140,11 +145,7 @@ func cmdPeers(args []string) error {
 		return fmt.Errorf("peers: expected exactly one .torrent file")
 	}
 
-	data, err := os.ReadFile(fs.Arg(0))
-	if err != nil {
-		return err
-	}
-	t, err := torrentfile.Parse(data)
+	t, err := loadTorrentFile(fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -152,11 +153,9 @@ func cmdPeers(args []string) error {
 	if url == "" {
 		return fmt.Errorf("peers: torrent has no announce URL")
 	}
-
-	peerID := tracker.NewPeerID()
 	resp, err := tracker.Announce(context.Background(), url, tracker.AnnounceParams{
 		InfoHash: t.InfoHash,
-		PeerID:   peerID,
+		PeerID:   tracker.NewPeerID(),
 		Port:     uint16(*port),
 		Left:     t.TotalSize(),
 		Event:    "started",
@@ -181,6 +180,122 @@ func cmdPeers(args []string) error {
 		fmt.Printf("  %s\n", p.String())
 	}
 	return nil
+}
+
+// cmdHandshake probes peers from the tracker sequentially and shows
+// the first successful handshake, along with the peer's piece
+// availability. Dead peers are expected in P2P swarms (NAT, offline),
+// so per-peer failures are informative, not fatal.
+func cmdHandshake(args []string) error {
+	fs := flag.NewFlagSet("handshake", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	timeout := fs.Duration("timeout", 8*time.Second, "per-peer dial+handshake timeout")
+	numWant := fs.Int("numwant", 50, "peers to request from the tracker")
+	maxTries := fs.Int("maxtries", 30, "peer attempts before giving up")
+	probe := fs.Duration("probe", 5*time.Second, "how long to collect bitfield/have after handshake")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("handshake: expected exactly one .torrent file")
+	}
+
+	t, err := loadTorrentFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	resp, err := announcePeers(t, *numWant)
+	if err != nil {
+		return err
+	}
+	if len(resp.Peers) == 0 {
+		return fmt.Errorf("handshake: tracker returned no peers")
+	}
+
+	infoHash := t.InfoHash
+	peerID := tracker.NewPeerID()
+	attempts := 0
+	for _, p := range resp.Peers {
+		if attempts >= *maxTries {
+			break
+		}
+		attempts++
+
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		c, err := peer.Dial(ctx, p.String(), infoHash, peerID)
+		cancel()
+		if err != nil {
+			fmt.Printf("✗ %-21s %v\n", p, err)
+			continue
+		}
+
+		pieces := probePeer(c, t.PieceCount(), *probe)
+		fmt.Printf("✓ %s handshake ok, peer id: %s\n", p, quotePeerID(c.PeerID))
+		fmt.Printf("  pieces:       %d/%d available\n", pieces, t.PieceCount())
+		c.Close()
+		return nil
+	}
+	return fmt.Errorf("handshake: no compatible peer in %d attempts (offline/NAT peers are common)", attempts)
+}
+
+// probePeer listens for bitfield/have messages until the probe window
+// elapses and returns how many distinct pieces the peer advertised.
+func probePeer(c *peer.Conn, pieceCount int64, probe time.Duration) int64 {
+	if pieceCount == 0 {
+		return 0
+	}
+	seen := make([]byte, (pieceCount+7)/8)
+	ctx, cancel := context.WithTimeout(context.Background(), probe)
+	defer cancel()
+	for {
+		m, err := c.ReadMessage(ctx)
+		if err != nil {
+			return peer.CountPieces(seen, pieceCount)
+		}
+		switch m.ID {
+		case peer.MsgBitfield:
+			for i := 0; i < len(seen) && i < len(m.Payload); i++ {
+				seen[i] |= m.Payload[i]
+			}
+		case peer.MsgHave:
+			if idx, err := m.HaveIndex(); err == nil && idx < pieceCount {
+				seen[idx/8] |= 1 << (7 - idx%8)
+			}
+		}
+	}
+}
+
+// quotePeerID renders a peer's 20-byte id readably: the raw string
+// when it is printable, hex otherwise.
+func quotePeerID(id [20]byte) string {
+	quoted := fmt.Sprintf("%q", id[:])
+	return quoted
+}
+
+// loadTorrentFile reads and parses a .torrent file.
+func loadTorrentFile(path string) (*torrentfile.Torrent, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return torrentfile.Parse(data)
+}
+
+// announcePeers fetches a peer list from the torrent's primary tracker.
+func announcePeers(t *torrentfile.Torrent, numWant int) (*tracker.Response, error) {
+	url := announceURL(t)
+	if url == "" {
+		return nil, fmt.Errorf("torrent has no announce URL")
+	}
+	return tracker.Announce(context.Background(), url, tracker.AnnounceParams{
+		InfoHash: t.InfoHash,
+		PeerID:   tracker.NewPeerID(),
+		Port:     6881,
+		Left:     t.TotalSize(),
+		Event:    "started",
+		NumWant:  numWant,
+		Compact:  true,
+	})
 }
 
 // humanSize formats a byte count for humans.

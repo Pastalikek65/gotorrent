@@ -6,9 +6,9 @@ konuşur, peer'larla wire protokolü üzerinden el sıkışır ve dosyaları
 parça parça indirip her SHA-1 piece hash'ini metainfo'daki referansla
 doğrular.
 
-> **Durum — Faz 2/5 (devam ediyor):**
-> bencode + metainfo ayrıştırma (Faz 1) ve HTTP tracker announce +
-> compact peer listesi (Faz 2) tamamlandı ve test edildi.
+> **Durum — Faz 3/5 (devam ediyor):**
+> metainfo ayrıştırma (1), HTTP tracker announce (2) ve peer wire
+> protokolü handshake + mesaj akışı (3) tamamlandı ve test edildi.
 
 ## Şu an yapabildikleri
 
@@ -43,6 +43,18 @@ peers:         50
 bağımsız bir Python bencode implementasyonuyla (`python3-bencode`) çapraz
 doğrulandı — sonuç birebir aynı: `481b6e3617be4c88f96cb25e47c9d8272130071e`.
 
+### Canlı peer'larla handshake
+
+```
+$ gotorrent handshake testdata/debian-13.6.0-amd64-netinst.iso.torrent
+✓ 96.126.110.37:6903 handshake ok, peer id: "-lt0D80-\xed\xa9\xfd\x80q[r˿\x88Ύ"
+  pieces:       3020/3020 available
+```
+
+Peer'lar tracker'dan çekilir ve tek tek denenir; ilk kabul eden peer ile
+68 baytlık handshake tamamlanır (NAT arkasında/offline peer'lar başarısızlık
+sayılmaz, atlanır).
+
 ## Kullanım
 
 ```console
@@ -50,6 +62,7 @@ $ go build -o gotorrent ./cmd/gotorrent
 $ ./gotorrent info bir-dosya.torrent
 $ ./gotorrent info bir-dosya.torrent -files   # çoklu dosya modu: dosya listesi
 $ ./gotorrent peers bir-dosya.torrent -numwant 20
+$ ./gotorrent handshake bir-dosya.torrent     # bayraklar dosyadan önce yazılır
 ```
 
 ## Protokol desteği
@@ -57,6 +70,7 @@ $ ./gotorrent peers bir-dosya.torrent -numwant 20
 | BEP | Özellik | Durum |
 |-----|---------|-------|
 | BEP 3 | metainfo ayrıştırma, info_hash, HTTP announce, compact peer'lar | ✅ |
+| BEP 3 | peer wire protokolü: handshake, choke/unchoke, interested, have, bitfield, request, piece, cancel | ✅ |
 | BEP 15 | UDP tracker | ⬜ planlandı |
 | BEP 5 | DHT | ⬜ planlandı |
 | BEP 9 | magnet link | ⬜ planlandı |
