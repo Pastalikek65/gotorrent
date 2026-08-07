@@ -5,10 +5,13 @@ It parses `.torrent` metainfo, talks to HTTP trackers, shakes hands with
 peers over the wire protocol, and downloads files piece by piece,
 verifying every SHA-1 piece hash against the metainfo.
 
-> **Status — Phase 1 of 5 (in progress):**
-> bencode parsing + `.torrent` metainfo parsing implemented and tested.
+> **Status — Phase 2 of 5 (in progress):**
+> bencode + metainfo parsing (phase 1) and HTTP tracker announce with
+> compact peer lists (phase 2) are implemented and tested.
 
 ## What works today
+
+### Inspect a torrent
 
 ```
 $ gotorrent info testdata/debian-13.6.0-amd64-netinst.iso.torrent
@@ -21,10 +24,23 @@ pieces:        3020 (last piece 262144 bytes)
 mode:          single-file
 ```
 
-`info hash` is the SHA-1 over the original bencoded `info` dict bytes
+### Announce to a live tracker
+
+```
+$ gotorrent peers testdata/debian-13.6.0-amd64-netinst.iso.torrent
+tracker:       http://bttracker.debian.org:6969/announce
+info hash:     481b6e3617be4c88f96cb25e47c9d8272130071e
+interval:      900s
+peers:         50
+  92.116.121.22:51413
+  78.192.44.26:51413
+  185.148.0.172:54853
+  ... and 47 more
+```
+
+The `info hash` is the SHA-1 over the original bencoded `info` dict bytes
 (BEP 3), cross-checked against an independent Python bencode
-implementation (`python3-bencode`) — identical result
-`481b6e3617be4c88f96cb25e47c9d8272130071e`.
+implementation (`python3-bencode`) with an identical result.
 
 ## Usage
 
@@ -32,7 +48,18 @@ implementation (`python3-bencode`) — identical result
 $ go build -o gotorrent ./cmd/gotorrent
 $ ./gotorrent info somefile.torrent
 $ ./gotorrent info somefile.torrent -files   # multi-file mode: list files
+$ ./gotorrent peers somefile.torrent -numwant 20
 ```
+
+## Protocol support
+
+| BEP | Feature | Status |
+|-----|---------|--------|
+| BEP 3 | metainfo parsing, info_hash, HTTP announce, compact peers | ✅ |
+| BEP 15 | UDP tracker | ⬜ planned |
+| BEP 5 | DHT | ⬜ planned |
+| BEP 9 | magnet links | ⬜ planned |
+| BEP 27 | private torrents | ✅ info flag parsed |
 
 ## Why this project
 
