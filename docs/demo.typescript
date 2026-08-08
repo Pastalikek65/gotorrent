@@ -1,0 +1,65 @@
+Script started on 2026-08-08 04:38:36+03:00 [COMMAND="scripts/demo.sh" <not executed on terminal>]
+
+[1;36m---- Build & version ----[0m
+0.1.0
+
+[1;36m---- Metainfo incl. announce-list tiers ----[0m
+name:          debian-13.6.0-amd64-netinst.iso
+info hash:     481b6e3617be4c88f96cb25e47c9d8272130071e
+announce:      http://127.0.0.1:1/announce
+tracker tiers: 2
+size:          755.00 MiB (791674880 bytes)
+piece length:  262144 bytes
+pieces:        3020 (last piece 262144 bytes)
+mode:          single-file
+
+[1;36m---- Multi-tracker failover (first 2 tracker URLs are dead on purpose) ----[0m
+tracker:       http://bttracker.debian.org:6969/announce
+fallbacks:     2 tracker(s) failed first
+info hash:     481b6e3617be4c88f96cb25e47c9d8272130071e
+interval:      900s
+seeders:       0
+leechers:      0
+peers:         50
+  67.38.40.29:51413
+  149.88.17.16:51413
+  51.148.167.11:64000
+  85.72.132.115:42127
+  91.115.10.84:51413
+  59.167.120.124:17076
+  78.193.194.253:6882
+  108.206.125.146:51413
+  212.201.8.116:51711
+  72.60.209.207:51413
+  194.32.173.216:53646
+  99.66.197.12:21413
+  77.33.175.70:51413
+  169.150.254.168:51413
+  185.230.178.23:63016
+  194.213.3.203:51413
+  65.129.137.58:25201
+  85.215.176.70:4240
+  212.65.26.14:51413
+  163.172.49.212:51413
+  ... and 30 more
+
+[1;36m---- Handshake with a live peer (via the surviving tracker) ----[0m
+✓ 99.233.192.106:62800 handshake ok, peer id: "-qB4630-2aOWvloBEz0t"
+  pieces:       3020/3020 available
+
+[1;36m---- Download a small subset (8 pieces, 2 MiB) with SHA-1 verification ----[0m
+[  0.0%] 0/3020 pieces    0.00 MiB    --.-- MiB/s  peers: 0  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 6  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers:10  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers:10  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers:10  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers:10  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers:10  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 9  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.0%] 0/3020 pieces    0.00 MiB    0.00 MiB/s  peers: 8  corrupt:0  [  0.1%] 2/3020 pieces    0.50 MiB    0.02 MiB/s  peers: 6  corrupt:0  [  0.1%] 2/3020 pieces    0.50 MiB    0.02 MiB/s  peers: 6  corrupt:0  [  0.1%] 2/3020 pieces    0.50 MiB    0.02 MiB/s  peers: 6  corrupt:0  [  0.1%] 4/3020 pieces    1.00 MiB    0.03 MiB/s  peers: 4  corrupt:0  [  0.2%] 5/3020 pieces    1.25 MiB    0.04 MiB/s  peers: 4  corrupt:0  [  0.2%] 5/3020 pieces    1.25 MiB    0.04 MiB/s  peers: 5  corrupt:0  [  0.2%] 5/3020 pieces    1.25 MiB    0.04 MiB/s  peers: 5  corrupt:0  [  0.2%] 6/3020 pieces    1.50 MiB    0.05 MiB/s  peers: 4  corrupt:0  [  0.2%] 7/3020 pieces    1.75 MiB    0.05 MiB/s  peers: 2  corrupt:0  [  0.2%] 7/3020 pieces    1.75 MiB    0.05 MiB/s  peers: 1  corrupt:0  [  0.2%] 7/3020 pieces    1.75 MiB    0.05 MiB/s  peers: 1  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.05 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  [  0.3%] 8/3020 pieces    2.00 MiB    0.04 MiB/s  peers: 0  corrupt:0  
+done: 8/3020 pieces (2.00 MiB) in /tmp/demo-out
+
+[1;36m---- Resume state file ----[0m
+{"version":1,"name":"debian-13.6.0-amd64-netinst.iso","info_hash":"481b6e3617be4c88f96cb25e47c9d8272130071e","pieces":[0,1,2,3,4,5,6,7]}
+[1;36m---- Test suite ----[0m
+?   	gotorrent/cmd/gotorrent	[no test files]
+ok  	gotorrent/internal/bencode	0.016s
+ok  	gotorrent/internal/download	2.104s
+ok  	gotorrent/internal/peer	0.543s
+ok  	gotorrent/internal/storage	0.027s
+ok  	gotorrent/internal/torrentfile	0.016s
+ok  	gotorrent/internal/tracker	0.169s
+
+Script done on 2026-08-08 04:39:39+03:00 [COMMAND_EXIT_CODE="0"]
