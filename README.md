@@ -5,9 +5,10 @@ It parses `.torrent` metainfo, talks to HTTP trackers, shakes hands with
 peers over the wire protocol, and downloads files piece by piece,
 verifying every SHA-1 piece hash against the metainfo.
 
-> **Status — Phase 3 of 5 (in progress):**
-> metainfo parsing (1), HTTP tracker announce (2), and the peer wire
-> protocol handshake + message stream (3) are implemented and tested.
+> **Status — Phase 4 of 5 (complete):**
+> metainfo parsing (1), HTTP tracker announce (2), peer wire protocol (3),
+> and piece download with SHA-1 verification, a worker pool, and resume
+> support (4) are implemented and tested against the live Debian swarm.
 
 ## What works today
 
@@ -42,6 +43,24 @@ The `info hash` is the SHA-1 over the original bencoded `info` dict bytes
 (BEP 3), cross-checked against an independent Python bencode
 implementation (`python3-bencode`) with an identical result.
 
+### Download pieces from live peers
+
+```
+$ gotorrent download -o /tmp/debian -limit 8 -resume testdata/debian-13.6.0-amd64-netinst.iso.torrent
+[  0.2%] 7/3020 pieces    1.75 MiB    0.00 MiB/s  peers: 1  corrupt:0
+[  0.2%] 8/3020 pieces    2.00 MiB    0.00 MiB/s  peers: 1  corrupt:0
+done: 8/3020 pieces (2.00 MiB) in /tmp/debian
+```
+
+* Blocks of 16 KiB are pipelined per peer, every piece is SHA-1
+  verified, and a piece that fails (or a silent peer) is rejected and
+  re-requested from others — 0 corrupt in the run above.
+* `-limit N` stops after N verified pieces (use it to fetch a small
+  subset of a large file).
+* Press `Ctrl-C`: the client shuts down cleanly and keeps every
+  verified piece in `$dir/$name.gotorrent.json`; the next run skips
+  what is already on disk and resumes.
+
 ### Handshake with live peers
 
 ```
@@ -62,6 +81,13 @@ $ ./gotorrent info somefile.torrent
 $ ./gotorrent info somefile.torrent -files   # multi-file mode: list files
 $ ./gotorrent peers somefile.torrent -numwant 20
 $ ./gotorrent handshake somefile.torrent     # flags must precede the file
+$ ./gotorrent download -o out/ -limit 5 -peers 30 somefile.torrent
+#   -o dir         output directory (default ".")
+#   -limit N       download at most N verified pieces, then stop
+#   -peers N       concurrent peer connections (default 30)
+#   -pipelining N  in-flight block requests per peer (default 4)
+#   -numwant N     peers requested from the tracker (default 80)
+#   -resume        save/load state on interruption (default on)
 ```
 
 ## Protocol support

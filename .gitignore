@@ -7,4 +7,7 @@
 *.tmp
 *.log
 
+# Resume state written next to the output directory
+*.gotorrent.json
+
 # Downloaded torrents are kept in testdata/ on purpose.

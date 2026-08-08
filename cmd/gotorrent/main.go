@@ -9,9 +9,13 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	"gotorrent/internal/download"
 	"gotorrent/internal/peer"
 	"gotorrent/internal/torrentfile"
 	"gotorrent/internal/tracker"
@@ -41,6 +45,8 @@ func run(args []string) error {
 		return cmdPeers(args[1:])
 	case "handshake":
 		return cmdHandshake(args[1:])
+	case "download":
+		return cmdDownload(args[1:])
 	case "help", "-h", "--help":
 		printUsage()
 		return nil
@@ -58,6 +64,7 @@ Usage:
   gotorrent info <file.torrent>         print metainfo of a .torrent file
   gotorrent peers <file.torrent>        announce to the tracker and list peers
   gotorrent handshake <file.torrent>    probe peers until a handshake succeeds
+  gotorrent download <file.torrent>     download the torrent into the output dir
   gotorrent version                     print the version
   gotorrent help                        show this help
 `)
@@ -236,6 +243,113 @@ func cmdHandshake(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("handshake: no compatible peer in %d attempts (offline/NAT peers are common)", attempts)
+}
+
+// cmdDownload downloads a torrent. Ctrl-C cancels cleanly: verified
+// pieces are persisted to a resume file and the output files are
+// closed, so a re-run continues where it stopped.
+func cmdDownload(args []string) error {
+	fs := flag.NewFlagSet("download", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	dir := fs.String("o", ".", "output directory")
+	limit := fs.Int64("limit", 0, "download only the first N pieces (0 = all); for quick validation runs")
+	peers := fs.Int("peers", 30, "max concurrent peer connections")
+	pipe := fs.Int("pipelining", 4, "block requests in flight per peer")
+	numWant := fs.Int("numwant", 80, "peers to request from the tracker")
+	resume := fs.Bool("resume", true, "persist and restore verified pieces")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("download: expected exactly one .torrent file")
+	}
+
+	t, err := loadTorrentFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	resp, err := announcePeers(t, *numWant)
+	if err != nil {
+		return err
+	}
+	if len(resp.Peers) == 0 {
+		return fmt.Errorf("download: tracker returned no peers")
+	}
+	addrs := make([]string, len(resp.Peers))
+	for i, p := range resp.Peers {
+		addrs[i] = p.String()
+	}
+
+	cfg := download.DefaultConfig()
+	cfg.StoreDir = *dir
+	cfg.MaxPeers = *peers
+	cfg.Pipelining = *pipe
+	cfg.MaxPieces = *limit
+	cfg.InfoHash = t.InfoHash
+	cfg.PeerID = tracker.NewPeerID()
+	if *resume {
+		cfg.ResumePath = filepath.Join(*dir, t.Info.Name+".gotorrent.json")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	d, err := download.New(t, cfg)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	printProgress(ctx, d)
+	err = d.Run(ctx, addrs)
+
+	if err == download.ErrInterrupted {
+		fmt.Printf("\ninterrupted: %d/%d pieces verified and kept\n",
+			d.DoneCount(), d.PieceCount())
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\ndone: %d/%d pieces (%.2f MiB) in %s\n",
+		d.DoneCount(), d.PieceCount(),
+		float64(d.DownloadedBytes())/(1<<20), dirOrDot(*dir))
+	return nil
+}
+
+// printProgress redraws a one-line progress report until ctx ends.
+func printProgress(ctx context.Context, d *download.Downloader) {
+	go func() {
+		start := time.Now()
+		tick := time.NewTicker(500 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				bytes := d.DownloadedBytes()
+				// Average over the whole run, so a freshly completed
+				// block cannot spike the rate to absurd values.
+				rate := float64(bytes) / now.Sub(start).Seconds()
+				done := d.DoneCount()
+				total := d.PieceCount()
+				pct := 0.0
+				if total > 0 {
+					pct = float64(done) * 100 / float64(total)
+				}
+				fmt.Printf("\r[%5.1f%%] %d/%d pieces  %6.2f MiB  %6.2f MiB/s  peers:%2d  corrupt:%d  ",
+					pct, done, total, float64(bytes)/(1<<20), rate, d.ActivePeers(), d.CorruptPieces())
+			}
+		}
+	}()
+}
+
+// dirOrDot names an output directory for humans.
+func dirOrDot(dir string) string {
+	if dir == "" {
+		return "."
+	}
+	return dir
 }
 
 // probePeer listens for bitfield/have messages until the probe window

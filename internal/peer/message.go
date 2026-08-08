@@ -68,6 +68,21 @@ func (m Message) Request() (index, begin, length uint32, err error) {
 		binary.BigEndian.Uint32(m.Payload[8:12]), nil
 }
 
+// PieceBlock decodes a piece message: an 8-byte (index, begin) header
+// followed by the block data itself. Unlike request messages, a piece
+// message has no length field: the data length is implicit.
+func (m Message) PieceBlock() (index, begin uint32, data []byte, err error) {
+	if m.ID != MsgPiece {
+		return 0, 0, nil, fmt.Errorf("message id %d is not a piece", m.ID)
+	}
+	if len(m.Payload) < 8 {
+		return 0, 0, nil, fmt.Errorf("piece payload is %d bytes, want >= 8", len(m.Payload))
+	}
+	return binary.BigEndian.Uint32(m.Payload[0:4]),
+		binary.BigEndian.Uint32(m.Payload[4:8]),
+		m.Payload[8:], nil
+}
+
 // havePayload builds the payload of a have message.
 func havePayload(index int64) []byte {
 	b := make([]byte, 4)
