@@ -169,6 +169,40 @@ $ ./gotorrent download -o out/ -limit 5 -peers 30 somefile.torrent
 | BEP 9 | magnet links | ⬜ out of scope (see limitations) |
 | BEP 27 | private torrents | ✅ info flag parsed |
 
+## Demo
+
+This is a real interaction captured against the live Debian CD swarm, not a
+mock: full-shell recording in
+[docs/demo.typescript](docs/demo.typescript) (recorded with `script`).
+
+What you'll see, in order:
+
+1. Multi-tracker failover — the first two tracker URLs point at dead
+   ports on purpose, the client keeps trying the remaining tiers and gets
+   a peer list from the live tracker.
+2. Handshake — connecting to a real peer from that list and exchanging
+   peer ids over the wire protocol.
+3. Download with SHA-1 verification — re-requests the first 8 pieces
+   (2 MiB) of `debian-13.6.0-amd64-netinst.iso`, verifies every block.
+   In the recording the swarm stalls halfway; the pieces already
+   verified are persisted and the retry finishes the rest — exactly the
+   resume flow described above.
+4. Resume state file — the JSON of verified piece indices.
+5. Test suite.
+
+Everything is reproducible — the swarm in that recording is the live
+Debian tracker, so this recording is a snapshot from a real swarm:
+
+```sh
+script -q -T docs/demo.timing -c "scripts/demo.sh" docs/demo.typescript
+```
+
+To watch the recording with real timing (typescript replay):
+
+```sh
+scriptreplay -t docs/demo.timing docs/demo.typescript
+```
+
 ## Why this project
 
 Binary protocol parsing, P2P networking, and Go concurrency all come
