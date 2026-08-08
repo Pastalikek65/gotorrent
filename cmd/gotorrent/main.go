@@ -98,7 +98,11 @@ func cmdInfo(args []string) error {
 	fmt.Printf("name:          %s\n", t.Info.Name)
 	fmt.Printf("info hash:     %s\n", hex.EncodeToString(t.InfoHash[:]))
 	fmt.Printf("announce:      %s\n", orDash(announce))
-	fmt.Printf("tracker tiers: %d\n", len(t.AnnounceList))
+	tiers := len(t.AnnounceList)
+	if tiers == 0 && t.Announce != "" {
+		tiers = 1
+	}
+	fmt.Printf("tracker tiers: %d\n", tiers)
 	fmt.Printf("size:          %s (%d bytes)\n", humanSize(t.TotalSize()), t.TotalSize())
 	fmt.Printf("piece length:  %d bytes\n", t.Info.PieceLength)
 	fmt.Printf("pieces:        %d (last piece %d bytes)\n", t.PieceCount(), t.PieceLengthAt(t.PieceCount()-1))
@@ -156,32 +160,26 @@ func cmdPeers(args []string) error {
 	if err != nil {
 		return err
 	}
-	url := announceURL(t)
-	if url == "" {
-		return fmt.Errorf("peers: torrent has no announce URL")
-	}
-	resp, err := tracker.Announce(context.Background(), url, tracker.AnnounceParams{
-		InfoHash: t.InfoHash,
-		PeerID:   tracker.NewPeerID(),
-		Port:     uint16(*port),
-		Left:     t.TotalSize(),
-		Event:    "started",
-		NumWant:  *numWant,
-		Compact:  true,
-	})
+	res, _, err := announcePeers(t, *numWant, *port)
 	if err != nil {
 		return err
 	}
+	if len(res.Response.Peers) == 0 {
+		return fmt.Errorf("peers: tracker returned no peers")
+	}
 
-	fmt.Printf("tracker:       %s\n", url)
+	fmt.Printf("tracker:       %s\n", res.URL)
+	if res.Fallbacks > 0 {
+		fmt.Printf("fallbacks:     %d tracker(s) failed first\n", res.Fallbacks)
+	}
 	fmt.Printf("info hash:     %s\n", hex.EncodeToString(t.InfoHash[:]))
-	fmt.Printf("interval:      %ds\n", resp.Interval)
-	fmt.Printf("seeders:       %d\n", resp.Complete)
-	fmt.Printf("leechers:      %d\n", resp.Incomplete)
-	fmt.Printf("peers:         %d\n", len(resp.Peers))
-	for i, p := range resp.Peers {
+	fmt.Printf("interval:      %ds\n", res.Response.Interval)
+	fmt.Printf("seeders:       %d\n", res.Response.Complete)
+	fmt.Printf("leechers:      %d\n", res.Response.Incomplete)
+	fmt.Printf("peers:         %d\n", len(res.Response.Peers))
+	for i, p := range res.Response.Peers {
 		if i >= *maxPrint {
-			fmt.Printf("  ... and %d more\n", len(resp.Peers)-i)
+			fmt.Printf("  ... and %d more\n", len(res.Response.Peers)-i)
 			break
 		}
 		fmt.Printf("  %s\n", p.String())
@@ -211,18 +209,18 @@ func cmdHandshake(args []string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := announcePeers(t, *numWant)
+	res, _, err := announcePeers(t, *numWant, 6881)
 	if err != nil {
 		return err
 	}
-	if len(resp.Peers) == 0 {
+	if len(res.Response.Peers) == 0 {
 		return fmt.Errorf("handshake: tracker returned no peers")
 	}
 
 	infoHash := t.InfoHash
 	peerID := tracker.NewPeerID()
 	attempts := 0
-	for _, p := range resp.Peers {
+	for _, p := range res.Response.Peers {
 		if attempts >= *maxTries {
 			break
 		}
@@ -268,15 +266,15 @@ func cmdDownload(args []string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := announcePeers(t, *numWant)
+	res, params, err := announcePeers(t, *numWant, 6881)
 	if err != nil {
 		return err
 	}
-	if len(resp.Peers) == 0 {
+	if len(res.Response.Peers) == 0 {
 		return fmt.Errorf("download: tracker returned no peers")
 	}
-	addrs := make([]string, len(resp.Peers))
-	for i, p := range resp.Peers {
+	addrs := make([]string, len(res.Response.Peers))
+	for i, p := range res.Response.Peers {
 		addrs[i] = p.String()
 	}
 
@@ -303,6 +301,8 @@ func cmdDownload(args []string) error {
 	err = d.Run(ctx, addrs)
 
 	if err == download.ErrInterrupted {
+		// Tell the tracker we left before distributing the data.
+		announceEvent(res, params, "stopped", totalLeft(t, d))
 		fmt.Printf("\ninterrupted: %d/%d pieces verified and kept\n",
 			d.DoneCount(), d.PieceCount())
 		return nil
@@ -310,10 +310,27 @@ func cmdDownload(args []string) error {
 	if err != nil {
 		return err
 	}
+	if d.DoneCount() >= t.PieceCount() {
+		// Every piece is on disk: the tracker can count us a seeder.
+		announceEvent(res, params, "completed", 0)
+	} else {
+		// A limited run stopped short of a complete download.
+		announceEvent(res, params, "stopped", totalLeft(t, d))
+	}
 	fmt.Printf("\ndone: %d/%d pieces (%.2f MiB) in %s\n",
-		d.DoneCount(), d.PieceCount(),
+		d.DoneCount(), t.PieceCount(),
 		float64(d.DownloadedBytes())/(1<<20), dirOrDot(*dir))
 	return nil
+}
+
+// totalLeft estimates the bytes still missing: total size minus the
+// verified pieces currently on disk.
+func totalLeft(t *torrentfile.Torrent, d *download.Downloader) int64 {
+	got := int64(d.DoneCount()) * t.Info.PieceLength
+	if got > t.TotalSize() {
+		got = t.TotalSize()
+	}
+	return t.TotalSize() - got
 }
 
 // printProgress redraws a one-line progress report until ctx ends.
@@ -328,16 +345,21 @@ func printProgress(ctx context.Context, d *download.Downloader) {
 				return
 			case now := <-tick.C:
 				bytes := d.DownloadedBytes()
-				// Average over the whole run, so a freshly completed
-				// block cannot spike the rate to absurd values.
-				rate := float64(bytes) / now.Sub(start).Seconds()
+				elapsed := now.Sub(start)
+				// Average over the whole run, and only once it has
+				// lasted at least a second: a freshly completed
+				// block must not spike the rate to absurd values.
+				rate := "  --.-- MiB/s"
+				if elapsed >= time.Second {
+					rate = fmt.Sprintf("%6.2f MiB/s", float64(bytes)/(1<<20)/elapsed.Seconds())
+				}
 				done := d.DoneCount()
 				total := d.PieceCount()
 				pct := 0.0
 				if total > 0 {
 					pct = float64(done) * 100 / float64(total)
 				}
-				fmt.Printf("\r[%5.1f%%] %d/%d pieces  %6.2f MiB  %6.2f MiB/s  peers:%2d  corrupt:%d  ",
+				fmt.Printf("\r[%5.1f%%] %d/%d pieces  %6.2f MiB  %s  peers:%2d  corrupt:%d  ",
 					pct, done, total, float64(bytes)/(1<<20), rate, d.ActivePeers(), d.CorruptPieces())
 			}
 		}
@@ -395,21 +417,55 @@ func loadTorrentFile(path string) (*torrentfile.Torrent, error) {
 	return torrentfile.Parse(data)
 }
 
-// announcePeers fetches a peer list from the torrent's primary tracker.
-func announcePeers(t *torrentfile.Torrent, numWant int) (*tracker.Response, error) {
-	url := announceURL(t)
-	if url == "" {
-		return nil, fmt.Errorf("torrent has no announce URL")
+// announcePeers fetches a peer list across the torrent's tracker
+// tiers (BEP 12): trackers inside a tier are tried in order and the
+// next tier is only consulted when the whole previous one fails. The
+// winning tracker and the announce parameters are returned so later
+// announces (completed/stopped) can go straight back to it.
+func announcePeers(t *torrentfile.Torrent, numWant, port int) (*tracker.AnnounceResponse, tracker.AnnounceParams, error) {
+	tiers := trackerTiers(t)
+	if len(tiers) == 0 {
+		return nil, tracker.AnnounceParams{}, fmt.Errorf("torrent has no announce URL")
 	}
-	return tracker.Announce(context.Background(), url, tracker.AnnounceParams{
+	p := tracker.AnnounceParams{
 		InfoHash: t.InfoHash,
 		PeerID:   tracker.NewPeerID(),
-		Port:     6881,
+		Port:     uint16(port),
 		Left:     t.TotalSize(),
 		Event:    "started",
 		NumWant:  numWant,
 		Compact:  true,
-	})
+	}
+	res, err := tracker.AnnounceFailover(context.Background(), tiers, p)
+	if err != nil {
+		return nil, tracker.AnnounceParams{}, err
+	}
+	return res, p, nil
+}
+
+// trackerTiers is the BEP 12 tiered tracker list, or a single layer
+// with the plain announce URL when no announce-list is present.
+func trackerTiers(t *torrentfile.Torrent) [][]string {
+	if len(t.AnnounceList) > 0 {
+		return t.AnnounceList
+	}
+	if t.Announce != "" {
+		return [][]string{{t.Announce}}
+	}
+	return nil
+}
+
+// announceEvent reports an update (completed/stopped) back to the
+// tracker that served us, reusing the announce parameters from the
+// initial announce. Protocol politeness: never fatal.
+func announceEvent(res *tracker.AnnounceResponse, p tracker.AnnounceParams, event string, left int64) {
+	p.Event = event
+	p.Left = left
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := tracker.Announce(ctx, res.URL, p); err != nil {
+		fmt.Fprintf(os.Stderr, "tracker %s: %v\n", res.URL, err)
+	}
 }
 
 // humanSize formats a byte count for humans.

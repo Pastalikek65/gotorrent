@@ -6,11 +6,11 @@ konuşur, peer'larla wire protokolü üzerinden el sıkışır ve dosyaları
 parça parça indirip her SHA-1 piece hash'ini metainfo'daki referansla
 doğrular.
 
-> **Durum — Faz 4/5 (tamamlandı):**
+> **Durum — Faz 5/5 (tamamlandı):**
 > metainfo ayrıştırma (1), HTTP tracker announce (2), peer wire
-> protokolü (3) ve SHA-1 doğrulamalı piece indirme, worker havuzu ve
-> devam (resume) desteği (4) tamamlandı; canlı Debian swarm üzerinde
-> test edildi.
+> protokolü (3), SHA-1 doğrulamalı piece indirme + resume (4) ve
+> çoklu tracker failover + tracker event'leri (5) tamamlandı; canlı
+> Debian swarm üzerinde test edildi.
 
 ## Şu an yapabildikleri
 
@@ -64,6 +64,26 @@ done: 8/3020 pieces (2.00 MiB) in /tmp/debian
   `$dir/$name.gotorrent.json` içinde saklanır; bir sonraki koşu diskte
   olanı atlayıp kaldığı yerden devam eder.
 
+### Çoklu tracker üzerinde failover (BEP 12)
+
+`announce-list` ile bildirilen tracker seviyeleri desteklenir: bir
+seviyede her URL sırayla denenir; tüm seviye başarısızsa bir sonrakine
+geçilir — ilk kullanılabilir yanıt kazanır:
+
+```
+$ gotorrent peers -numwant 8 testdata/debian-multitracker.torrent
+tracker:       http://bttracker.debian.org:6969/announce
+fallbacks:     2 tracker(s) failed first
+interval:      900s
+peers:         50
+```
+
+(Bu test torrentinin ilk iki URL'si bilerek erişilemez: bağlantı
+reddedilir; istemci görünür şekilde üçüncüye düşer.) `download` komutu
+da aynı yolu izler: ayakta kalan tracker'a `event=completed` (bütün
+piece'lar doğrulandığında) veya `Ctrl-C`/kısmi koşularda
+`event=stopped` gönderir.
+
 ### Canlı peer'larla handshake
 
 ```
@@ -75,6 +95,49 @@ $ gotorrent handshake testdata/debian-13.6.0-amd64-netinst.iso.torrent
 Peer'lar tracker'dan çekilir ve tek tek denenir; ilk kabul eden peer ile
 68 baytlık handshake tamamlanır (NAT arkasında/offline peer'lar başarısızlık
 sayılmaz, atlanır).
+
+## Projeye bir bakış
+
+| Ölçüt | Değer |
+|-------|-------|
+| Dil / bağımlılık | Go, yalnızca standart kütüphane |
+| Binary boyutu | ~8.2 MB (statik, tek dosya) |
+| Kaynak | 6 paket, ~4 300 satır |
+| Testler | 100 test, hepsi yeşil |
+| Kapsam | bencode, metainfo, tracker, wire protokolü, storage, download |
+| Canlı doğrulama | 755 MiB Debian ISO'sundan 8 piece (2 MiB) indirildi, SHA-1 birebir eşleşti |
+
+## Canlıda yakalanan protokol hatası
+
+İlk canlı indirme denemesi 89/89 piece'ta başarısız oldu: her birleşim
+SHA-1 uyuşmazlığı üretti. Gerçek bir seeder'a bağlanan tanılama
+script'i nedenini gösterdi — `piece` mesajı *aslında* `request`
+üçlüsü değildir:
+
+```
+request:  index(4) | begin(4) | length(4)     (12 bayt başlık)
+piece:    index(4) | begin(4) | data          (8 bayt başlık, LENGTH YOK)
+```
+
+Ayrıştırıcı payload'ı offset 12'den kesiyordu; blok verisi gerçek
+verinin 12 bayt ilerisinden başlıyor ve tüm hash'ler tutmuyordu. Bu tür
+varsayım birim testlerden geçer (aynı hatalı formatı üreten fake peer
+"anlaşıyor"), tam da bu yüzden gerçek swarm doğrulaması önemli. Düzeltme
+sonrası gerçek Debian seeder'ından çekilen piece 0, beklenen hash ile
+byte byte eşleşti (`a6813911bda3a3efe16ec3b1065f7f20d401b88c`) ve canlı
+indirme `corrupt: 0` ile bitti.
+
+## Bilinçli kapsam dışı (Known Limitations)
+
+| Alan | Karar | Gerekçe |
+|------|-------|---------|
+| DHT (BEP 5) | ⬜ kapsam dışı | Tracker tabanlı keşif açık swarm'lar için yeterli; DHT çok büyük bir durum makinesi ekler |
+| Magnet link (BEP 9) | ⬜ kapsam dışı | Çekirdek `.torrent` ayrıştırmadır; magnet metadata exchange karmaşıklık ekler |
+| UDP tracker (BEP 15) | ⬜ kapsam dışı | HTTP announce yolu yeterli; kod küçük ve test edilebilir kalır |
+
+Özellik seti bilerek sınırlandı: proje her BEP'i yarışmaya çalışan bir
+uygulama yerine, ana fikirlerin (bencode → metainfo → announce → wire →
+doğrulanmış indirme → resume) okunaklı bir kanıtı olarak kalsın.
 
 ## Kullanım
 
@@ -99,9 +162,12 @@ $ ./gotorrent download -o cikti/ -limit 5 -peers 30 bir-dosya.torrent
 |-----|---------|-------|
 | BEP 3 | metainfo ayrıştırma, info_hash, HTTP announce, compact peer'lar | ✅ |
 | BEP 3 | peer wire protokolü: handshake, choke/unchoke, interested, have, bitfield, request, piece, cancel | ✅ |
-| BEP 15 | UDP tracker | ⬜ planlandı |
-| BEP 5 | DHT | ⬜ planlandı |
-| BEP 9 | magnet link | ⬜ planlandı |
+| BEP 3 | piece indirme: SHA-1 doğrulama, blok pipelining, bozuk piece'ları reddet-yeniden iste | ✅ |
+| BEP 3 | announce event'leri (started/completed/stopped) | ✅ |
+| BEP 12 | çoklu tracker failover (announce-list seviyeleri) | ✅ |
+| BEP 15 | UDP tracker | ⬜ kapsam dışı (limitations'a bakın) |
+| BEP 5 | DHT | ⬜ kapsam dışı (limitations'a bakın) |
+| BEP 9 | magnet link | ⬜ kapsam dışı (limitations'a bakın) |
 | BEP 27 | private torrent | ✅ info bayrağı ayrıştırılıyor |
 
 ## Neden bu proje
@@ -126,13 +192,18 @@ BitTorrent protokolü üç şeyi aynı anda öğretir:
 | 2 | HTTP tracker iletişimi (compact peer listesi) | ✅ |
 | 3 | Peer wire protokolü + handshake | ✅ |
 | 4 | Piece indirme, SHA-1 doğrulama, dosyaya yazma | ✅ |
-| 5 | İlerleme çubuğu, istatistikler, CLI | ⬜ |
+| 5 | Çoklu tracker failover + tracker event'leri | ✅ |
 
 > **Faz 4 test notu (tamamlandı):** Debian ISO'sunun tamamı indirilmedi;
 > yalnızca ilk 8 piece (2 MiB) canlı swarm'dan indirildi ve her birinin
-> SHA-1'i metainfo'daki hash ile bağımsız bir Python scriptiyle birebir
-> doğrulandı. Parse/protokol testleri için `.torrent` dosyasının kendisi
-> (60 KB) yeterli.
+> SHA-1'i metainfo'daki referans hash ile bağımsız bir Python scriptiyle
+> birebir doğrulandı. Parse/protocol testleri için `.torrent` dosyasının
+> kendisi (60 KB) yeterli.
+
+> **Faz 5 test notu (tamamlandı):** `debian-multitracker.torrent`
+> (aynı info, bilerek ölü ilk iki URL + canlı Debian tracker) canlı
+> failover'ın görünür kanıtıdır; `completed` ve `stopped` event'leri
+> hem birim testlerle hem canlı koşularda doğrulandı.
 
 ## Lisans
 

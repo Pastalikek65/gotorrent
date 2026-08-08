@@ -259,3 +259,139 @@ func TestAnnounceQueryEscaping(t *testing.T) {
 		t.Fatalf("port = %q", q.Get("port"))
 	}
 }
+
+// failover tests ----------------------------------------------------------
+
+func TestAnnounceEventParam(t *testing.T) {
+	// The event and left values must travel on the wire as-is; the
+	// completed/stopped announces rely on that.
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.URL.Query().Get("event")
+		w.Write(bencodedDict(bstr("interval"), bint(60)))
+	}))
+	defer srv.Close()
+
+	if _, err := Announce(context.Background(), srv.URL, AnnounceParams{Port: 1, Event: "completed", Left: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-got; ev != "completed" {
+		t.Fatalf("event = %q, want completed", ev)
+	}
+
+	if _, err := Announce(context.Background(), srv.URL, AnnounceParams{Port: 1, Event: "stopped", Left: 42}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-got; ev != "stopped" {
+		t.Fatalf("event = %q, want stopped", ev)
+	}
+}
+
+func TestAnnounceFailoverSkipsDeadURLInTier(t *testing.T) {
+	// The first URL in the tier dies (connection refused), the second
+	// answers — the response must come from the survivor.
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	dead.Close() // close immediately so the first connect fails
+
+	var servedURL string
+	alive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		servedURL = r.URL.Host + r.URL.Path
+		w.Write(bencodedDict(bstr("interval"), bint(60)))
+	}))
+	defer alive.Close()
+
+	tiers := [][]string{{dead.URL, alive.URL}}
+	resp, err := AnnounceFailover(context.Background(), tiers, AnnounceParams{Port: 1})
+	if err != nil {
+		t.Fatalf("AnnounceFailover: %v", err)
+	}
+	if resp.URL != alive.URL {
+		t.Fatalf("used %q, want %q", resp.URL, alive.URL)
+	}
+	if servedURL == "" {
+		t.Fatal("alive tracker was never contacted")
+	}
+}
+
+func TestAnnounceFailoverMovesToNextTier(t *testing.T) {
+	// Every URL of the first tier fails; the single URL of the second
+	// tier succeeds. The tier boundary must be crossed.
+	tier1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer tier1.Close()
+
+	var tier2Hits int
+	tier2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tier2Hits++
+		w.Write(bencodedDict(bstr("interval"), bint(60)))
+	}))
+	defer tier2.Close()
+
+	tiers := [][]string{{tier1.URL + "/a", tier1.URL + "/b"}, {tier2.URL}}
+	res, err := AnnounceFailover(context.Background(), tiers, AnnounceParams{Port: 1})
+	if err != nil {
+		t.Fatalf("AnnounceFailover: %v", err)
+	}
+	if res.URL != tier2.URL {
+		t.Fatalf("used %q, want %q", res.URL, tier2.URL)
+	}
+	if tier2Hits != 1 {
+		t.Fatalf("tier 2 hit %d times, want 1", tier2Hits)
+	}
+}
+
+func TestAnnounceFailoverAllDead(t *testing.T) {
+	tier1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer tier1.Close()
+	tier2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nope", http.StatusNotFound)
+	}))
+	defer tier2.Close()
+
+	tiers := [][]string{{tier1.URL}, {tier2.URL}}
+	_, err := AnnounceFailover(context.Background(), tiers, AnnounceParams{Port: 1})
+	if err == nil {
+		t.Fatal("AnnounceFailover() succeeded, want failure")
+	}
+	if !strings.Contains(err.Error(), "all 2 tracker(s) failed") {
+		t.Fatalf("error %q lacks the failover summary", err)
+	}
+}
+
+func TestAnnounceFailoverEmptyTiers(t *testing.T) {
+	if _, err := AnnounceFailover(context.Background(), nil, AnnounceParams{}); err == nil {
+		t.Fatal("AnnounceFailover() succeeded with no tiers")
+	}
+	if _, err := AnnounceFailover(context.Background(), [][]string{{}}, AnnounceParams{}); err == nil {
+		t.Fatal("AnnounceFailover() succeeded with empty tier")
+	}
+}
+
+func TestAnnounceFailoverStopsAtFirstSuccess(t *testing.T) {
+	// A healthy first tracker must not be followed by pointless
+	// announces to the rest of the tier.
+	var firstHits, secondHits int
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		firstHits++
+		w.Write(bencodedDict(bstr("interval"), bint(60)))
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secondHits++
+	}))
+	defer second.Close()
+
+	res, err := AnnounceFailover(context.Background(), [][]string{{first.URL, second.URL}}, AnnounceParams{Port: 1})
+	if err != nil {
+		t.Fatalf("AnnounceFailover: %v", err)
+	}
+	if firstHits != 1 || secondHits != 0 {
+		t.Fatalf("hits = first %d second %d, want 1/0", firstHits, secondHits)
+	}
+	if res.URL != first.URL {
+		t.Fatalf("used %q, want %q", res.URL, first.URL)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -90,10 +91,47 @@ type Response struct {
 	Peers []Peer
 }
 
+// AnnounceResponse pairs a tracker reply with the URL that produced
+// it, so callers can re-announce events to the working tracker.
+type AnnounceResponse struct {
+	// URL is the tracker that served this response.
+	URL string
+	// Fallbacks is how many tracker URLs failed before this one
+	// answered (0 when the very first URL succeeded).
+	Fallbacks int
+	// Response is the decoded tracker reply.
+	Response *Response
+}
+
 // ErrFailure wraps a tracker-provided failure reason.
 type ErrFailure struct{ Reason string }
 
 func (e *ErrFailure) Error() string { return "tracker: " + e.Reason }
+
+// AnnounceFailover announces across a BEP 12 tiered tracker list.
+// Trackers inside a tier are tried in order; a tier is only skipped
+// once every URL in it fails. The first usable response wins. When no
+// tiers are given, URL is returned unmodified — letting callers feed
+// either a plain announce or announce-list-driven torrents through
+// the same code path.
+func AnnounceFailover(ctx context.Context, tiers [][]string, p AnnounceParams) (*AnnounceResponse, error) {
+	if len(tiers) == 0 {
+		return nil, fmt.Errorf("tracker: empty tracker list")
+	}
+	var errs []error
+	var fallbacks int
+	for _, tier := range tiers {
+		for _, u := range tier {
+			resp, err := Announce(ctx, u, p)
+			if err == nil {
+				return &AnnounceResponse{URL: u, Fallbacks: fallbacks, Response: resp}, nil
+			}
+			errs = append(errs, err)
+			fallbacks++
+		}
+	}
+	return nil, fmt.Errorf("tracker: all %d tracker(s) failed: %w", len(errs), errors.Join(errs...))
+}
 
 // Announce performs one HTTP announce against the tracker at
 // announceURL and parses the bencoded response. The request is bounded

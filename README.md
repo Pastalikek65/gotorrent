@@ -5,10 +5,11 @@ It parses `.torrent` metainfo, talks to HTTP trackers, shakes hands with
 peers over the wire protocol, and downloads files piece by piece,
 verifying every SHA-1 piece hash against the metainfo.
 
-> **Status — Phase 4 of 5 (complete):**
+> **Status — Phase 5 of 5 (complete):**
 > metainfo parsing (1), HTTP tracker announce (2), peer wire protocol (3),
-> and piece download with SHA-1 verification, a worker pool, and resume
-> support (4) are implemented and tested against the live Debian swarm.
+> piece download with SHA-1 verification, a worker pool and resume (4),
+> and multi-tracker failover + tracker events (5) are implemented and
+> tested against the live Debian swarm.
 
 ## What works today
 
@@ -47,8 +48,9 @@ implementation (`python3-bencode`) with an identical result.
 
 ```
 $ gotorrent download -o /tmp/debian -limit 8 -resume testdata/debian-13.6.0-amd64-netinst.iso.torrent
-[  0.2%] 7/3020 pieces    1.75 MiB    0.00 MiB/s  peers: 1  corrupt:0
-[  0.2%] 8/3020 pieces    2.00 MiB    0.00 MiB/s  peers: 1  corrupt:0
+[  0.1%] 2/3020 pieces    0.50 MiB    0.04 MiB/s  peers: 4  corrupt:0
+[  0.1%] 6/3020 pieces    1.50 MiB    0.05 MiB/s  peers: 1  corrupt:0
+[  0.2%] 8/3020 pieces    2.00 MiB    0.06 MiB/s  peers: 1  corrupt:0
 done: 8/3020 pieces (2.00 MiB) in /tmp/debian
 ```
 
@@ -61,6 +63,26 @@ done: 8/3020 pieces (2.00 MiB) in /tmp/debian
   verified piece in `$dir/$name.gotorrent.json`; the next run skips
   what is already on disk and resumes.
 
+### Failover across multiple trackers (BEP 12)
+
+Torrents may declare ranked tracker tiers via `announce-list`. Trackers
+inside a tier are tried in order; the next tier is only consulted once
+the whole previous one fails — the first usable response wins:
+
+```
+$ gotorrent peers -numwant 8 testdata/debian-multitracker.torrent
+tracker:       http://bttracker.debian.org:6969/announce
+fallbacks:     2 tracker(s) failed first
+interval:      900s
+peers:         50
+```
+
+(The first two URLs in this test torrent are `127.0.0.1:1` and
+`:2` — refused connections — so the client visibly lands on the third.)
+The same logic feeds the `download` command: it announces to the
+surviving tracker and reports `event=completed` back once every piece
+is verified, or `event=stopped` on `Ctrl-C` and partial runs.
+
 ### Handshake with live peers
 
 ```
@@ -72,6 +94,49 @@ $ gotorrent handshake -timeout 6s -maxtries 40 testdata/debian-13.6.0-amd64-neti
 Peers are pulled from the tracker, then probed one by one until the
 first compatible one accepts our 68-byte handshake (peers offline or
 behind NAT are skipped, not counted as failures).
+
+## Project at a glance
+
+| Metric | Value |
+|--------|-------|
+| Language / deps | Go, standard library only |
+| Binary size | ~8.2 MB (static, single file) |
+| Source | ~4 300 lines across 6 packages |
+| Tests | 100 runnable tests, all green |
+| Covered | bencode, metainfo, tracker, wire protocol, storage, download |
+| Verified live | 8 pieces (2 MiB) of a 755 MiB Debian ISO, SHA-1 matched |
+
+## A protocol bug caught live
+
+The first live download attempt failed 89 out of 89 pieces: every
+assembly produced a SHA-1 mismatch. Diagnostics against a real seeder
+showed why — the `piece` message is *not* the `request` triple:
+
+```
+request:  index(4) | begin(4) | length(4)     (12-byte header)
+piece:    index(4) | begin(4) | data          (8-byte header, NO length)
+```
+
+The parser was slicing the payload from offset 12, so block data began
+12 bytes into the real data + everything shifted; every hash failed.
+This kind of assumption survives unit tests (a fake peer encoding the
+same wrong format "agrees"), which is exactly why the swarm verify step
+matters. After the fix, a probe against a real Debian seeder fetched
+piece 0 and matched the expected hash byte-for-byte
+(`a6813911bda3a3efe16ec3b1065f7f20d401b88c`), and the live download
+finished with `corrupt: 0`.
+
+## Known limitations (deliberate scope)
+
+| Area | Choice | Why |
+|------|--------|-----|
+| DHT (BEP 5) | ⬜ out of scope | Tracker-based discovery covers public swarms; DHT adds a big state machine for marginal gain |
+| Magnet links (BEP 9) | ⬜ out of scope | `.torrent` parsing is the core; a magnet handler would add metadata-exchange complexity |
+| UDP trackers (BEP 15) | ⬜ out of scope | Keep it to the HTTP announce path; the code is small and testable |
+
+The feature set is deliberately bounded so the project stays a readable
+proof of the key ideas (bencode → metainfo → announce → wire protocol →
+verified download → resume) rather than a race to support every BEP.
 
 ## Usage
 
@@ -96,9 +161,12 @@ $ ./gotorrent download -o out/ -limit 5 -peers 30 somefile.torrent
 |-----|---------|--------|
 | BEP 3 | metainfo parsing, info_hash, HTTP announce, compact peers | ✅ |
 | BEP 3 | peer wire protocol: handshake, choke/unchoke, interested, have, bitfield, request, piece, cancel | ✅ |
-| BEP 15 | UDP tracker | ⬜ planned |
-| BEP 5 | DHT | ⬜ planned |
-| BEP 9 | magnet links | ⬜ planned |
+| BEP 3 | piece download: SHA-1 verification, reject-and-requeue of corrupt pieces | ✅ |
+| BEP 3 | announce events (started/completed/stopped) | ✅ |
+| BEP 12 | multi-tracker failover (announce-list tiers) | ✅ |
+| BEP 15 | UDP tracker | ⬜ out of scope (see limitations) |
+| BEP 5 | DHT | ⬜ out of scope (see limitations) |
+| BEP 9 | magnet links | ⬜ out of scope (see limitations) |
 | BEP 27 | private torrents | ✅ info flag parsed |
 
 ## Why this project

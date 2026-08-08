@@ -200,6 +200,64 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestParseAnnounceList(t *testing.T) {
+	pieces := bytes.Repeat([]byte{0xAA}, 2*HashSize)
+	info := bdict(
+		bstr("length"), bint(2048),
+		bstr("name"), bstr("f.bin"),
+		bstr("piece length"), bint(1024),
+		bstr("pieces"), bstr(string(pieces)),
+	)
+	torrentBytes := bdict(
+		bstr("announce"), bstr("http://primary.example/a"),
+		bstr("announce-list"), blist(
+			blist(bstr("http://primary.example/a"), bstr("http://backup.example/a")),
+			blist(bstr("udp://tracker.example:1337")),
+		),
+		bstr("info"), info,
+	)
+	torrent, err := Parse(torrentBytes)
+	if err != nil {
+		t.Fatalf("Parse() error: %v", err)
+	}
+	if len(torrent.AnnounceList) != 2 {
+		t.Fatalf("tiers = %d, want 2", len(torrent.AnnounceList))
+	}
+	tier0 := torrent.AnnounceList[0]
+	if len(tier0) != 2 || tier0[0] != "http://primary.example/a" || tier0[1] != "http://backup.example/a" {
+		t.Fatalf("tier 0 = %v", tier0)
+	}
+	if tier1 := torrent.AnnounceList[1]; len(tier1) != 1 || tier1[0] != "udp://tracker.example:1337" {
+		t.Fatalf("tier 1 = %v", tier1)
+	}
+}
+
+func TestParseAnnounceListMalformed(t *testing.T) {
+	pieces := bytes.Repeat([]byte{0xAA}, 2*HashSize)
+	info := bdict(
+		bstr("length"), bint(2048),
+		bstr("name"), bstr("hello.bin"),
+		bstr("piece length"), bint(1024),
+		bstr("pieces"), bstr(string(pieces)),
+	)
+	// A tier that is not a list, and a tier holding a non-string
+	// entry, must both be dropped without failing the parse.
+	torrentBytes := bdict(
+		bstr("announce-list"), blist(bint(5), blist(bint(7), bstr("http://ok.example/a"))),
+		bstr("info"), info,
+	)
+	torrent, err := Parse(torrentBytes)
+	if err != nil {
+		t.Fatalf("Parse() error: %v", err)
+	}
+	if len(torrent.AnnounceList) != 1 {
+		t.Fatalf("tiers = %d, want 1", len(torrent.AnnounceList))
+	}
+	if got := torrent.AnnounceList[0]; len(got) != 1 || got[0] != "http://ok.example/a" {
+		t.Fatalf("tier 0 = %v", got)
+	}
+}
+
 func TestParseRealTorrent(t *testing.T) {
 	path := filepath.Join("..", "..", "testdata", "debian-13.6.0-amd64-netinst.iso.torrent")
 	data, err := os.ReadFile(path)
