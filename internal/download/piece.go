@@ -12,6 +12,9 @@ import (
 // particular worker can be rejected at claim time.
 type piecePicker struct {
 	mu sync.Mutex
+	// wake notifies workers waiting for a piece to become claimable
+	// after a Reject/Release/Verify changes the picker state.
+	wake *sync.Cond
 
 	// over indexes 0..count-1
 	total    int64
@@ -27,6 +30,7 @@ type piecePicker struct {
 // start and never claimed again.
 func newPiecePicker(count int64, alreadyDone []int64) *piecePicker {
 	p := &piecePicker{total: count, claimed: make([]bool, count), verified: make([]bool, count), reject: make(map[int][]int64)}
+	p.wake = sync.NewCond(&p.mu)
 	for _, i := range alreadyDone {
 		if i >= 0 && i < count {
 			p.claimed[i] = true
@@ -65,25 +69,47 @@ func (p *piecePicker) allDone() bool {
 // false when every piece a worker could take is already claimed. The
 // scan restarts at 0 after wrapping so peers that join late can still
 // find work.
+//
+// A worker that finds nothing immediately available does not bail out:
+// another worker may still hold a piece in flight that it will later
+// Reject or Release, making it claimable again. We wait for that event
+// instead of returning, so a piece freed by a corrupt peer is never
+// stranded after the last worker that could take it has already gone.
 func (p *piecePicker) Claim(workerID int, bitfield []byte) (int64, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for i := int64(0); i < p.total; i++ {
-		idx := (p.next + i) % p.total
-		if p.claimed[idx] || p.verified[idx] {
-			continue
+	for {
+		for i := int64(0); i < p.total; i++ {
+			idx := (p.next + i) % p.total
+			if p.claimed[idx] || p.verified[idx] {
+				continue
+			}
+			if workerID >= 0 && bitfield != nil && !peer.HasPiece(bitfield, idx) {
+				continue
+			}
+			if p.isRejected(workerID, idx) {
+				continue
+			}
+			p.next = idx + 1
+			p.claimed[idx] = true
+			return idx, true
 		}
-		if workerID >= 0 && bitfield != nil && !peer.HasPiece(bitfield, idx) {
-			continue
+		if !p.hasInFlight() {
+			return 0, false // no work now and none coming
 		}
-		if p.isRejected(workerID, idx) {
-			continue
-		}
-		p.next = idx + 1
-		p.claimed[idx] = true
-		return idx, true
+		p.wake.Wait()
 	}
-	return 0, false
+}
+
+// hasInFlight reports whether any piece is claimed but not yet
+// verified, i.e. some worker may still Reject or Release it.
+func (p *piecePicker) hasInFlight() bool {
+	for i := range p.claimed {
+		if p.claimed[i] && !p.verified[i] {
+			return true
+		}
+	}
+	return false
 }
 
 // Reject marks a piece as untouchable for one worker after it served
@@ -93,6 +119,7 @@ func (p *piecePicker) Reject(workerID int, index int64) {
 	defer p.mu.Unlock()
 	p.reject[workerID] = append(p.reject[workerID], index)
 	p.claimed[index] = false
+	p.wake.Broadcast()
 }
 
 // RejectReset clears the reject list for a worker, for example when
@@ -118,6 +145,7 @@ func (p *piecePicker) Release(index int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.claimed[index] = false
+	p.wake.Broadcast()
 }
 
 // Verify marks a piece as complete and unclaimable forever. It may be
@@ -127,6 +155,7 @@ func (p *piecePicker) Verify(index int64) {
 	defer p.mu.Unlock()
 	p.claimed[index] = true
 	p.verified[index] = true
+	p.wake.Broadcast()
 }
 
 // Done collects the verified piece indices.
